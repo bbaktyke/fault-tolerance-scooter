@@ -34,6 +34,8 @@ type Config struct {
 	GrpcServer      GrpcServer        `yaml:"grpc_server"`
 	HttpServer      HttpServer        `yaml:"http_server"`
 	Graceful        Graceful          `yaml:"graceful"`
+	// GrpcClients — политики исходящих вызовов по имени зависимости (ключ из service).
+	GrpcClients map[string]GrpcClient `yaml:"grpc_client"`
 }
 
 // Read загружает конфигурацию из YAML и применяет переменные окружения.
@@ -78,6 +80,14 @@ func (c *Config) Validate() error {
 	}
 	if c.Graceful.Timeout <= 0 {
 		return fmt.Errorf("graceful timeout must be positive")
+	}
+	for name, client := range c.GrpcClients {
+		if _, ok := c.Targets[name]; !ok {
+			return fmt.Errorf("grpc_client.%s: unknown service, add it to service section", name)
+		}
+		if err := client.Validate(name); err != nil {
+			return err
+		}
 	}
 	return nil
 }

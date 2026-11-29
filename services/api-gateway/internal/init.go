@@ -190,12 +190,20 @@ func (a *App) initAdminServer(ctx context.Context) error {
 
 func (a *App) initGrpcConn(_ context.Context) error {
 	for srv, address := range config.Instance().Targets {
-		var err error
-
-		conn, err := grpc.NewClient(address,
+		opts := []grpc.DialOption{
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
 			grpc.WithUnaryInterceptor(intercept.ProxyMetadata()),
-		)
+		}
+		if client, ok := config.Instance().GrpcClients[srv]; ok {
+			serviceConfig, err := client.ServiceConfigJSON()
+			if err != nil {
+				return fmt.Errorf("service config для %s: %w", srv, err)
+			}
+			slog.Info("gRPC service config", "service", srv, "config", serviceConfig)
+			opts = append(opts, grpc.WithDefaultServiceConfig(serviceConfig))
+		}
+
+		conn, err := grpc.NewClient(address, opts...)
 
 		if err != nil {
 			return fmt.Errorf(
