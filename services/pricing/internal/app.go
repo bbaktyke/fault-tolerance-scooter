@@ -58,6 +58,10 @@ type App struct {
 	// tariffsLoadErr хранит текст последней ошибки загрузки (string).
 	tariffsLoadErr atomic.Value
 
+	// cordoned = 1 — ручной запрет участия этого экземпляра в трафике
+	// (POST /cordon на admin-сервере), снимается POST /uncordon.
+	cordoned int32
+
 	// обработчик health check probe
 	healthCheck healthcheck.Handler
 

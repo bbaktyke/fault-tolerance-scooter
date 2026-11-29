@@ -162,7 +162,28 @@ func (a *App) initAdminServer(ctx context.Context) error {
 	a.adminMux.HandleFunc(healthcheck.ReadinessPath, a.healthCheck.ReadyEndpoint)
 	a.adminMux.HandleFunc(healthcheck.StartupPath, a.healthCheck.StartupEndpoint)
 
+	// ручной вывод экземпляра из трафика через readiness (идемпотентно)
+	a.adminMux.Post("/cordon", a.cordonHandler(true))
+	a.adminMux.Post("/uncordon", a.cordonHandler(false))
+
 	return nil
+}
+
+// cordonHandler выставляет или снимает ручной запрет. Меняется только флаг
+// cordoned: остальные readiness-проверки (прогрев, ошибка загрузки,
+// shutdown) продолжают действовать, liveness не затрагивается.
+func (a *App) cordonHandler(cordoned bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		var value int32
+		if cordoned {
+			value = 1
+		}
+		atomic.StoreInt32(&a.cordoned, value)
+		slog.Info("Ручной запрет трафика изменён", "service", "pricing", "cordoned", cordoned)
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, "{\"cordoned\":%t}\n", cordoned)
+	}
 }
 
 func (a *App) initGrpcConn(_ context.Context) error {
@@ -230,6 +251,13 @@ func (a *App) initHealthCheck(_ context.Context) error {
 			return nil
 		}
 		return fmt.Errorf("Приложение останавливается")
+	})
+
+	a.healthCheck.AddReadinessCheck("cordon", func() error {
+		if atomic.LoadInt32(&a.cordoned) == 0 {
+			return nil
+		}
+		return fmt.Errorf("Экземпляр выведен из трафика вручную (cordon)")
 	})
 
 	a.publicCloser.Add(func() error {
